@@ -1,6 +1,37 @@
+[server]
+enableStaticServing = true
+
 [theme]
 base = "dark"
 backgroundColor = "#14100D"
 secondaryBackgroundColor = "#221B16"
 primaryColor = "#F59E0B"
 textColor = "#FEF3C7"
+font = "Inter"
+headingFont = "Fraunces"
+baseRadius = "0.85rem"
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/inter-latin-400-normal.woff2"
+weight = 400
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/inter-latin-600-normal.woff2"
+weight = 600
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/inter-latin-700-normal.woff2"
+weight = 700
+
+[[theme.fontFaces]]
+family = "Fraunces"
+url = "app/static/fonts/fraunces-latin-600-normal.woff2"
+weight = 600
+
+[[theme.fontFaces]]
+family = "Fraunces"
+url = "app/static/fonts/fraunces-latin-700-normal.woff2"
+weight = 700

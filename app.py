@@ -5,7 +5,36 @@ from rag_answer import answer_question
 
 st.set_page_config(page_title="YouTube Lecture Assistant", page_icon="🎓", layout="wide")
 st.title("🎓 YouTube Lecture Assistant")
-st.caption("Index any captioned YouTube lecture and ask timestamp-cited questions.")
+st.caption("Index any YouTube lecture and ask timestamp-cited questions.")
+
+st.markdown(
+    """
+    <style>
+    .block-container { padding-top: 3.2rem; max-width: 62rem; }
+    h1 { letter-spacing: -0.01em; }
+    .stButton > button {
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        transition: background .15s ease, color .15s ease, transform .15s ease;
+    }
+    .stButton > button:hover {
+        background: #F59E0B; color: #14100D; border-color: #F59E0B; transform: translateY(-1px);
+    }
+    [data-testid="stChatMessage"] {
+        background: #221B16; border: 1px solid rgba(245, 158, 11, 0.14);
+        border-radius: 1rem; padding: 1rem 1.15rem;
+    }
+    [data-testid="stChatInput"] { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); border-radius: 1rem; }
+    .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin: 2.2rem 0 1rem; }
+    .how div {
+        background: #221B16; border: 1px solid rgba(245, 158, 11, 0.16); border-radius: 1rem; padding: 1.2rem 1.25rem;
+    }
+    .how b { display: block; font-family: Fraunces, serif; font-size: 1.15rem; margin: .35rem 0 .3rem; }
+    .how span.n { color: #F59E0B; font-weight: 700; font-size: .85rem; letter-spacing: .08em; }
+    .how p { margin: 0; color: #CDBFA3; font-size: .93rem; line-height: 1.5; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 if "video_id" not in st.session_state:
     st.session_state.video_id = None
@@ -60,6 +89,21 @@ with st.sidebar:
     )
     if st.session_state.video_id:
         st.info(f"Active Video ID: `{st.session_state.video_id}`")
+
+if not st.session_state.messages:
+    st.markdown(
+        """
+        <div class="how">
+          <div><span class="n">STEP 1</span><b>Paste a link</b>
+            <p>Drop any YouTube lecture URL into the sidebar.</p></div>
+          <div><span class="n">STEP 2</span><b>Index the video</b>
+            <p>The app reads the transcript and splits it into short, timestamped pieces.</p></div>
+          <div><span class="n">STEP 3</span><b>Ask anything</b>
+            <p>Get answers with clickable timestamps that jump to the exact moment.</p></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
