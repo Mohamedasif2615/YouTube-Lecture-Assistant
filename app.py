@@ -24,6 +24,30 @@ st.markdown(
         border-radius: 1rem; padding: 1rem 1.15rem;
     }
     [data-testid="stChatInput"] { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); border-radius: 1rem; }
+    [data-testid="stSidebar"] { border-right: 1px solid rgba(245, 158, 11, 0.18); }
+    [data-testid="stSidebar"] h2 { font-size: 1.35rem; margin-bottom: .2rem; }
+    .side-sub { color: #CDBFA3; font-size: .85rem; margin: 0 0 1.1rem; }
+    .side-label { color: #F59E0B; font-size: .72rem; font-weight: 700; letter-spacing: .1em; margin: 1.4rem 0 .5rem; }
+    [data-testid="stSidebar"] [data-testid="stTextInput"] input,
+    [data-testid="stSidebar"] textarea {
+        background: #14100D; border: 1px solid rgba(245, 158, 11, 0.25); border-radius: .75rem;
+    }
+    [data-testid="stSidebar"] [data-testid="stTextInput"] input:focus,
+    [data-testid="stSidebar"] textarea:focus { border-color: #F59E0B; box-shadow: 0 0 0 1px #F59E0B; }
+    [data-testid="stSidebar"] .stButton > button {
+        background: #F59E0B; color: #14100D; font-weight: 700; border: none; padding: .6rem 1rem;
+        box-shadow: 0 4px 14px rgba(245, 158, 11, 0.25);
+    }
+    [data-testid="stSidebar"] .stButton > button:hover { background: #FBBF24; color: #14100D; transform: translateY(-1px); }
+    [data-testid="stSidebar"] [data-testid="stExpander"] {
+        background: #14100D; border: 1px dashed rgba(245, 158, 11, 0.35); border-radius: .85rem;
+    }
+    [data-testid="stSidebar"] [data-testid="stExpander"] summary { font-size: .92rem; }
+    [data-testid="stSidebar"] [data-testid="stRadio"] label p { font-size: .95rem; }
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] {
+        background: #14100D; border: 1px solid rgba(245, 158, 11, 0.18); border-radius: .85rem; padding: .7rem .9rem; gap: .5rem;
+    }
+    [data-testid="stSidebar"] hr { border-color: rgba(245, 158, 11, 0.15); margin: 1.2rem 0 0; }
     .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin: 2.2rem 0 1rem; }
     .how div {
         background: #221B16; border: 1px solid rgba(245, 158, 11, 0.16); border-radius: 1rem; padding: 1.2rem 1.25rem;
@@ -62,6 +86,7 @@ def index_video(url: str, pasted: str | None = None) -> None:
 
 with st.sidebar:
     st.header("1. Index a Video")
+    st.markdown('<p class="side-sub">Add a lecture to your library.</p>', unsafe_allow_html=True)
     yt_url = st.text_input("YouTube URL", placeholder="https://www.youtube.com/watch?v=...")
     if st.button("Fetch & Index Transcript", use_container_width=True):
         if not yt_url.strip():
@@ -82,8 +107,10 @@ with st.sidebar:
                 index_video(yt_url.strip(), pasted_text)
 
     st.divider()
+    st.markdown('<div class="side-label">SEARCH SCOPE</div>', unsafe_allow_html=True)
     search_scope = st.radio(
         "Search Scope",
+        label_visibility="collapsed",
         options=["Current Video Only", "All Indexed Videos"],
         index=0 if st.session_state.video_id else 1,
     )
