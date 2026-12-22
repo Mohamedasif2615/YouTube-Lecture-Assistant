@@ -113,9 +113,47 @@ def _call_with_retries(fn):
             time.sleep(delay)
 
 
-MAX_SLICES = 24      # up to 4 hours of video
-SLICE_SECONDS = 600  # each Gemini call transcribes a 10-minute slice, and slices run in parallel
-WAVE_SIZE = 4        # slices started at once; another wave starts only if the last slice had speech
+MAX_SLICES = 48      # up to 4 hours of video
+SLICE_SECONDS = 300  # each Gemini call transcribes a 5-minute slice, and slices run in parallel
+WAVE_SIZE = 8        # slices running at once
+FRAME_RATE = 0.25    # sample 1 frame every 4 s: lectures are about the audio, and fewer frames is faster
+
+
+def _generate_fast(generate):
+    """Call generate() with low video resolution; drop the setting if the model rejects it."""
+    try:
+        return _call_with_retries(lambda: generate(media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW))
+    except Exception as exc:
+        if "resolution" not in str(exc).lower():
+            raise
+        return _call_with_retries(generate)
+
+
+def _probe_duration(client, video_id: str) -> int | None:
+    """Ask Gemini for the video length in seconds so every slice can start at once. None if unknown."""
+    contents = types.Content(
+        parts=[
+            types.Part(
+                file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}"),
+                video_metadata=types.VideoMetadata(fps=0.05),
+            ),
+            types.Part(text="Reply with only the total length of this video in whole seconds, as a single integer."),
+        ]
+    )
+
+    def generate(**extra):
+        return client.models.generate_content(
+            model=TRANSCRIBE_MODEL,
+            contents=contents,
+            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=20, **extra),
+        )
+
+    try:
+        match = re.search(r"\d+", _generate_fast(generate).text or "")
+        seconds = int(match.group()) if match else 0
+        return seconds if 30 <= seconds <= MAX_SLICES * SLICE_SECONDS else None
+    except Exception:
+        return None
 
 
 def _transcribe_slice(client, video_id: str, start: int, end: int) -> list[dict]:
@@ -125,7 +163,7 @@ def _transcribe_slice(client, video_id: str, start: int, end: int) -> list[dict]
         parts=[
             types.Part(
                 file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}"),
-                video_metadata=types.VideoMetadata(start_offset=f"{start}s", end_offset=f"{end}s"),
+                video_metadata=types.VideoMetadata(start_offset=f"{start}s", end_offset=f"{end}s", fps=FRAME_RATE),
             ),
             types.Part(text=prompt),
         ]
@@ -138,13 +176,7 @@ def _transcribe_slice(client, video_id: str, start: int, end: int) -> list[dict]
             config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=20000, **extra),
         )
 
-    try:
-        # Low video resolution keeps each call small and fast.
-        response = _call_with_retries(lambda: generate(media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW))
-    except Exception as exc:
-        if "resolution" not in str(exc).lower():
-            raise
-        response = _call_with_retries(generate)  # this model does not accept the setting
+    response = _generate_fast(generate)
     segments = _timed_paragraphs_to_segments(response.text or "", 45)
     # Gemini may label times from the slice start (0:00) or from the video start. Make them absolute.
     if segments and start and segments[0]["start"] < start / 2:
@@ -167,10 +199,14 @@ def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
 
     results: dict[int, list[dict]] = {}
     errors: dict[int, Exception] = {}
+    duration = _probe_duration(client, video_id)
+    # Known length: start every slice at once (plus one spare in case the estimate is short).
+    first_wave = min(MAX_SLICES, -(-duration // SLICE_SECONDS) + 1) if duration else WAVE_SIZE
     index = 0
     while index < MAX_SLICES:
-        wave = list(range(index, min(index + WAVE_SIZE, MAX_SLICES)))
-        with ThreadPoolExecutor(max_workers=len(wave)) as pool:
+        size = first_wave if index == 0 else WAVE_SIZE
+        wave = list(range(index, min(index + size, MAX_SLICES)))
+        with ThreadPoolExecutor(max_workers=min(len(wave), WAVE_SIZE)) as pool:
             futures = {
                 i: pool.submit(_transcribe_slice, client, video_id, i * SLICE_SECONDS, (i + 1) * SLICE_SECONDS)
                 for i in wave
@@ -180,7 +216,7 @@ def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
                     results[i] = fut.result()
                 except Exception as exc:
                     errors[i] = exc
-        index += WAVE_SIZE
+        index += size
         last = wave[-1]
         if not results.get(last):  # the last slice of the wave was empty or failed: the video ended
             break

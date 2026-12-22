@@ -1,4 +1,5 @@
 import html
+import time
 
 import streamlit as st
 from ingest import extract_video_id, load_transcript_chunks
@@ -172,6 +173,7 @@ if "show_manual" not in st.session_state:
 def index_video(url: str, pasted: str | None = None) -> None:
     """Fetch (or parse) the transcript, index it, and report the result in the sidebar."""
     with st.spinner("Getting the transcript and generating embeddings (long videos can take a minute)..."):
+        started = time.time()
         try:
             chunks, method = load_transcript_chunks(url, pasted_transcript=pasted)
             count = index_chunks(chunks)
@@ -180,7 +182,7 @@ def index_video(url: str, pasted: str | None = None) -> None:
             st.session_state.video_title = fetch_video_title(vid)
             st.session_state.messages = []
             st.session_state.show_manual = False
-            st.success(f"Indexed {count} chunks for video ID `{vid}` using {method}.")
+            st.success(f"Indexed {count} chunks for video ID `{vid}` using {method} in {time.time() - started:.0f}s.")
         except Exception as exc:
             st.session_state.show_manual = True
             st.error(f"Indexing failed: {exc}")
