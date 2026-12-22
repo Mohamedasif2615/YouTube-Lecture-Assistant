@@ -17,7 +17,7 @@ A local Retrieval-Augmented Generation (RAG) app built with Streamlit, youtube-t
 ## If YouTube blocks the transcript (common on Streamlit Cloud)
 YouTube refuses caption requests from most cloud servers, so the app now works in this order:
 1. Downloads the captions with youtube-transcript-api.
-2. If that fails, Gemini watches the video and writes a timestamped transcript. This also works for videos without captions. It uses your `GEMINI_API_KEY`; change the model with `GEMINI_TRANSCRIBE_MODEL` (default `gemini-2.5-flash`).
+2. If that fails, Gemini watches the video and writes a timestamped transcript. This also works for videos without captions. It uses your `GEMINI_API_KEY`; change the model with `GEMINI_TRANSCRIBE_MODEL` (default `gemini-3.5-flash-lite`).
 3. If both fail, paste the transcript from YouTube (Show transcript) into the sidebar box.
 
 Optional: set `YT_PROXY_URL` (or `WEBSHARE_PROXY_USERNAME` and `WEBSHARE_PROXY_PASSWORD`) in your Streamlit secrets to send caption requests through a proxy.

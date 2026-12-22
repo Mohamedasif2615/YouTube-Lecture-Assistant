@@ -9,7 +9,7 @@ from youtube_transcript_api import YouTubeTranscriptApi
 load_dotenv()
 
 # Model used to read the video directly when YouTube blocks caption downloads.
-TRANSCRIBE_MODEL = os.getenv("GEMINI_TRANSCRIBE_MODEL", "gemini-2.5-flash")
+TRANSCRIBE_MODEL = os.getenv("GEMINI_TRANSCRIBE_MODEL", "gemini-3.5-flash-lite")
 
 TRANSCRIBE_PROMPT = (
     "Transcribe the spoken audio of this video word for word, in the language it is spoken in. "
@@ -101,20 +101,27 @@ def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set.")
     client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=TRANSCRIBE_MODEL,
-        contents=types.Content(
-            parts=[
-                types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}")),
-                types.Part(text=TRANSCRIBE_PROMPT),
-            ]
-        ),
-        config=types.GenerateContentConfig(
-            temperature=0.0,
-            max_output_tokens=60000,
-            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
-        ),
+    contents = types.Content(
+        parts=[
+            types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}")),
+            types.Part(text=TRANSCRIBE_PROMPT),
+        ]
     )
+
+    def generate(**extra):
+        return client.models.generate_content(
+            model=TRANSCRIBE_MODEL,
+            contents=contents,
+            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=60000, **extra),
+        )
+
+    try:
+        # Low video resolution keeps long lectures within the model's token limit.
+        response = generate(media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW)
+    except Exception as exc:
+        if "resolution" not in str(exc).lower():
+            raise
+        response = generate()  # this model does not accept the setting: retry without it
     segments = _timed_paragraphs_to_segments(response.text or "", window_seconds)
     if not segments:
         raise RuntimeError("Gemini returned no timestamped transcript for this video.")
