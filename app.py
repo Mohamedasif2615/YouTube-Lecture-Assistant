@@ -54,18 +54,18 @@ st.markdown(
     [data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div { background: transparent !important; }
     .bg-anim { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
     [data-testid="stMain"] .block-container, [data-testid="stBottom"] { position: relative; z-index: 1; }
-    .bg-anim .orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .22; }
-    .bg-anim .o1 { width: 26rem; height: 26rem; background: #F59E0B; left: 22%; top: -8rem; animation: drift1 22s ease-in-out infinite alternate; }
-    .bg-anim .o2 { width: 22rem; height: 22rem; background: #B45309; right: -5rem; top: 35%; animation: drift2 26s ease-in-out infinite alternate; }
-    .bg-anim .o3 { width: 20rem; height: 20rem; background: #FBBF24; left: 40%; bottom: -9rem; opacity: .14; animation: drift3 30s ease-in-out infinite alternate; }
-    .bg-anim .sym { position: absolute; bottom: -4rem; color: #F59E0B; opacity: 0; animation: floatup linear infinite; font-family: Fraunces, serif; }
+    .bg-anim .orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .13; }
+    .bg-anim .o1 { width: 26rem; height: 26rem; background: #2F6F9F; left: 22%; top: -8rem; animation: drift1 22s ease-in-out infinite alternate; }
+    .bg-anim .o2 { width: 22rem; height: 22rem; background: #1F4E6B; right: -5rem; top: 35%; animation: drift2 26s ease-in-out infinite alternate; }
+    .bg-anim .o3 { width: 20rem; height: 20rem; background: #3B8F9B; left: 40%; bottom: -9rem; opacity: .09; animation: drift3 30s ease-in-out infinite alternate; }
+    .bg-anim .sym { position: absolute; bottom: -4rem; color: #8FB8D6; opacity: 0; animation: floatup linear infinite; font-family: Fraunces, serif; }
     @keyframes drift1 { to { transform: translate(14rem, 9rem) scale(1.2); } }
     @keyframes drift2 { to { transform: translate(-16rem, -8rem) scale(1.15); } }
     @keyframes drift3 { to { transform: translate(-12rem, -10rem) scale(1.25); } }
     @keyframes floatup {
         0% { transform: translateY(0) rotate(0deg); opacity: 0; }
-        12% { opacity: .22; }
-        85% { opacity: .18; }
+        12% { opacity: .14; }
+        85% { opacity: .1; }
         100% { transform: translateY(-115vh) rotate(25deg); opacity: 0; }
     }
     @media (prefers-reduced-motion: reduce) { .bg-anim * { animation: none !important; } }
