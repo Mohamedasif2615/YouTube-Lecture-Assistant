@@ -1,5 +1,6 @@
 import os
 import re
+import time
 
 from dotenv import load_dotenv
 from google import genai
@@ -95,6 +96,22 @@ def _timed_paragraphs_to_segments(text: str, window_seconds: int) -> list[dict]:
     return segments
 
 
+RETRY_DELAYS = (4, 10, 20, 30)  # seconds to wait between attempts when Gemini is busy
+BUSY_MARKERS = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "500", "INTERNAL", "overloaded", "high demand", "timed out")
+
+
+def _call_with_retries(fn):
+    """Run fn(); if Gemini is temporarily busy, wait and try again a few times."""
+    for attempt, delay in enumerate((*RETRY_DELAYS, None)):
+        try:
+            return fn()
+        except Exception as exc:
+            busy = any(m.lower() in str(exc).lower() for m in BUSY_MARKERS)
+            if delay is None or not busy:
+                raise
+            time.sleep(delay)
+
+
 def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
     """Ask Gemini to watch the video. This runs on Google's servers, so YouTube does not block it."""
     api_key = os.getenv("GEMINI_API_KEY")
@@ -117,11 +134,11 @@ def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
 
     try:
         # Low video resolution keeps long lectures within the model's token limit.
-        response = generate(media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW)
+        response = _call_with_retries(lambda: generate(media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW))
     except Exception as exc:
         if "resolution" not in str(exc).lower():
             raise
-        response = generate()  # this model does not accept the setting: retry without it
+        response = _call_with_retries(generate)  # this model does not accept the setting
     segments = _timed_paragraphs_to_segments(response.text or "", window_seconds)
     if not segments:
         raise RuntimeError("Gemini returned no timestamped transcript for this video.")
