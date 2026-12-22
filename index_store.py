@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import chromadb
 from dotenv import load_dotenv
@@ -24,12 +25,20 @@ def get_collection():
     return client.get_or_create_collection(name=COLLECTION_NAME)
 
 
-def embed_texts(client: genai.Client, texts: list[str]) -> list[list[float]]:
-    response = client.models.embed_content(
-        model=EMBED_MODEL,
-        contents=texts,
-    )
+EMBED_BATCH = 100  # the embedding API accepts up to 100 texts per request
+
+
+def _embed_batch(client: genai.Client, texts: list[str]) -> list[list[float]]:
+    response = client.models.embed_content(model=EMBED_MODEL, contents=texts)
     return [emb.values for emb in response.embeddings]
+
+
+def embed_texts(client: genai.Client, texts: list[str]) -> list[list[float]]:
+    batches = [texts[i:i + EMBED_BATCH] for i in range(0, len(texts), EMBED_BATCH)]
+    if len(batches) <= 1:
+        return _embed_batch(client, texts)
+    with ThreadPoolExecutor(max_workers=min(4, len(batches))) as pool:
+        return [vec for part in pool.map(lambda b: _embed_batch(client, b), batches) for vec in part]
 
 
 def index_chunks(chunks: list[dict]) -> int:

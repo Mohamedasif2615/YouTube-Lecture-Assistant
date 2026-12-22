@@ -1,6 +1,7 @@
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from dotenv import load_dotenv
 from google import genai
@@ -112,16 +113,21 @@ def _call_with_retries(fn):
             time.sleep(delay)
 
 
-def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
-    """Ask Gemini to watch the video. This runs on Google's servers, so YouTube does not block it."""
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is not set.")
-    client = genai.Client(api_key=api_key)
+MAX_SLICES = 24      # up to 4 hours of video
+SLICE_SECONDS = 600  # each Gemini call transcribes a 10-minute slice, and slices run in parallel
+WAVE_SIZE = 4        # slices started at once; another wave starts only if the last slice had speech
+
+
+def _transcribe_slice(client, video_id: str, start: int, end: int) -> list[dict]:
+    """Transcribe one slice of the video; returned times are absolute (from the video start)."""
+    prompt = TRANSCRIBE_PROMPT + " If this part has no speech, reply with exactly: NO_SPEECH"
     contents = types.Content(
         parts=[
-            types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}")),
-            types.Part(text=TRANSCRIBE_PROMPT),
+            types.Part(
+                file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}"),
+                video_metadata=types.VideoMetadata(start_offset=f"{start}s", end_offset=f"{end}s"),
+            ),
+            types.Part(text=prompt),
         ]
     )
 
@@ -129,19 +135,66 @@ def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
         return client.models.generate_content(
             model=TRANSCRIBE_MODEL,
             contents=contents,
-            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=60000, **extra),
+            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=20000, **extra),
         )
 
     try:
-        # Low video resolution keeps long lectures within the model's token limit.
+        # Low video resolution keeps each call small and fast.
         response = _call_with_retries(lambda: generate(media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW))
     except Exception as exc:
         if "resolution" not in str(exc).lower():
             raise
         response = _call_with_retries(generate)  # this model does not accept the setting
-    segments = _timed_paragraphs_to_segments(response.text or "", window_seconds)
-    if not segments:
+    segments = _timed_paragraphs_to_segments(response.text or "", 45)
+    # Gemini may label times from the slice start (0:00) or from the video start. Make them absolute.
+    if segments and start and segments[0]["start"] < start / 2:
+        for seg in segments:
+            seg["start"] += start
+            seg["end"] += start
+    return segments
+
+
+def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
+    """Ask Gemini to watch the video. This runs on Google's servers, so YouTube does not block it.
+
+    The video is cut into 10-minute slices that are transcribed in parallel, which is several
+    times faster than one long transcript.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set.")
+    client = genai.Client(api_key=api_key)
+
+    results: dict[int, list[dict]] = {}
+    errors: dict[int, Exception] = {}
+    index = 0
+    while index < MAX_SLICES:
+        wave = list(range(index, min(index + WAVE_SIZE, MAX_SLICES)))
+        with ThreadPoolExecutor(max_workers=len(wave)) as pool:
+            futures = {
+                i: pool.submit(_transcribe_slice, client, video_id, i * SLICE_SECONDS, (i + 1) * SLICE_SECONDS)
+                for i in wave
+            }
+            for i, fut in futures.items():
+                try:
+                    results[i] = fut.result()
+                except Exception as exc:
+                    errors[i] = exc
+        index += WAVE_SIZE
+        last = wave[-1]
+        if not results.get(last):  # the last slice of the wave was empty or failed: the video ended
+            break
+
+    if 0 in errors:
+        raise errors[0]
+    ok = [i for i, segs in results.items() if segs]
+    if not ok:
         raise RuntimeError("Gemini returned no timestamped transcript for this video.")
+    # A failed slice before the last good one would leave a hole in the transcript.
+    gaps = [i for i in errors if i < max(ok)]
+    if gaps:
+        raise errors[min(gaps)]
+    segments = [seg for i in sorted(ok) for seg in results[i]]
     return segments
 
 
