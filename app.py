@@ -1,7 +1,10 @@
+import html
+
 import streamlit as st
 from ingest import extract_video_id, load_transcript_chunks
 from index_store import index_chunks
 from rag_answer import answer_question
+from ui_helpers import fetch_video_title, linkify_timestamps
 
 st.set_page_config(page_title="YouTube Lecture Assistant", page_icon="🎓", layout="wide")
 st.title("🎓 YouTube Lecture Assistant")
@@ -10,7 +13,7 @@ st.caption("Index any YouTube lecture and ask timestamp-cited questions.")
 st.markdown(
     """
     <style>
-    .block-container { padding-top: 3.2rem; max-width: 62rem; }
+    .block-container { padding-top: 2rem; max-width: 62rem; }
     h1, h2, h3 { color: #FCD34D !important; letter-spacing: -0.01em; }
     h1 { background: linear-gradient(90deg, #FDE68A, #F59E0B); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
     [data-testid="stCaptionContainer"] { color: #D8C9AE !important; }
@@ -23,9 +26,32 @@ st.markdown(
         background: #F59E0B; color: #14100D; border-color: #F59E0B; transform: translateY(-1px);
     }
     [data-testid="stChatMessage"] {
-        background: #221B16; border: 1px solid rgba(245, 158, 11, 0.14);
-        border-radius: 1rem; padding: 1rem 1.15rem;
+        background: rgba(34, 27, 22, 0.55); border: 1px solid rgba(245, 158, 11, 0.14);
+        border-radius: 1rem; padding: 1rem 1.15rem; backdrop-filter: blur(6px);
     }
+    [data-testid="stChatMessage"] li { line-height: 1.65; margin-bottom: .35rem; }
+    [data-testid="stChatMessage"] p { line-height: 1.65; }
+    [data-testid="stChatMessage"] a {
+        color: #FBBF24 !important; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4);
+        border-radius: .45rem; padding: 0 .35rem; text-decoration: none; font-weight: 600; font-size: .88em; white-space: nowrap;
+    }
+    [data-testid="stChatMessage"] a:hover { background: #F59E0B; color: #14100D !important; }
+    [data-testid="stChatInput"] textarea { caret-color: #F59E0B; }
+    [data-testid="stChatInput"] button { color: #F59E0B; }
+    .st-key-pills .stButton > button {
+        background: rgba(34, 27, 22, 0.7); border: 1px solid rgba(245, 158, 11, 0.35); color: #FDE68A;
+        border-radius: 999px; font-size: .85rem; padding: .3rem .95rem; white-space: nowrap;
+    }
+    .st-key-pills .stButton > button:hover { background: #F59E0B; color: #14100D; }
+    .vid-card { border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.07); border-radius: .85rem;
+        padding: .7rem .9rem; margin-top: .8rem; display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+    .vid-card small { display: block; color: #F59E0B; font-weight: 700; letter-spacing: .08em; font-size: .68rem; }
+    .vid-card code { font-size: .85rem; color: #FDE68A; background: transparent; padding: 0; }
+    .vid-card a { color: #F59E0B; text-decoration: none; font-weight: 700; font-size: .8rem; border: 1px solid rgba(245,158,11,.5);
+        border-radius: .5rem; padding: .15rem .5rem; white-space: nowrap; }
+    .vid-card a:hover { background: #F59E0B; color: #14100D; }
+    .vid-thumb { display: block; width: 100%; border-radius: .85rem; border: 1px solid rgba(245, 158, 11, 0.3); margin-top: .9rem; }
+    .vid-title { color: #FEF3C7; font-weight: 600; font-size: .92rem; line-height: 1.35; margin: .5rem 0 0; }
     [data-testid="stChatInput"] { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); border-radius: 1rem; }
     [data-testid="stSidebar"] { border-right: 1px solid rgba(245, 158, 11, 0.18); }
     [data-testid="stSidebar"] h2 { font-size: 1.35rem; margin-bottom: .2rem; }
@@ -136,6 +162,8 @@ if "video_id" not in st.session_state:
     st.session_state.video_id = None
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "video_title" not in st.session_state:
+    st.session_state.video_title = None
 if "show_manual" not in st.session_state:
     st.session_state.show_manual = False
 
@@ -148,6 +176,7 @@ def index_video(url: str, pasted: str | None = None) -> None:
             count = index_chunks(chunks)
             vid = extract_video_id(url)
             st.session_state.video_id = vid
+            st.session_state.video_title = fetch_video_title(vid)
             st.session_state.messages = []
             st.session_state.show_manual = False
             st.success(f"Indexed {count} chunks for video ID `{vid}` using {method}.")
@@ -165,6 +194,14 @@ with st.sidebar:
             st.warning("Paste a YouTube URL first.")
         else:
             index_video(yt_url.strip())
+
+    if st.session_state.video_id:
+        _vid = st.session_state.video_id
+        st.markdown(
+            f'<img class="vid-thumb" src="https://img.youtube.com/vi/{_vid}/hqdefault.jpg" alt="" onerror="this.remove()">'
+            f'<p class="vid-title">{html.escape(st.session_state.video_title or "Active lecture")}</p>',
+            unsafe_allow_html=True,
+        )
 
     with st.expander("Or paste the transcript yourself", expanded=st.session_state.show_manual):
         st.caption(
@@ -187,7 +224,11 @@ with st.sidebar:
         index=0 if st.session_state.video_id else 1,
     )
     if st.session_state.video_id:
-        st.info(f"Active Video ID: `{st.session_state.video_id}`")
+        st.markdown(
+            f'<div class="vid-card"><div><small>ACTIVE VIDEO ID</small><code>{html.escape(st.session_state.video_id)}</code></div>'
+            f'<a href="https://youtu.be/{html.escape(st.session_state.video_id)}" target="_blank" rel="noopener">YouTube &#8599;</a></div>',
+            unsafe_allow_html=True,
+        )
 
 if not st.session_state.messages:
     st.markdown(
@@ -204,15 +245,26 @@ if not st.session_state.messages:
         unsafe_allow_html=True,
     )
 
+QUICK_ACTIONS = [
+    ("📝 Summarize key topics", "Summarize the key topics covered in this lecture."),
+    ("⏱ Jump to neural networks", "Where does the lecture discuss neural networks? Give the timestamps."),
+    ("❓ Quiz me on this lecture", "Quiz me on this lecture with 5 short questions, then give the answers."),
+]
+with st.container(key="pills"):
+    pill_cols = st.columns([1, 1, 1, 0.6])
+    for col, (label, question) in zip(pill_cols, QUICK_ACTIONS):
+        if col.button(label, key=f"pill_{label}"):
+            st.session_state.pending_prompt = question
+
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
+        st.markdown(msg["content"])  # timestamps were already turned into links when saved
         if msg.get("sources"):
             with st.expander("View Timestamped Sources"):
                 for s in msg["sources"]:
                     st.markdown(f"- **[{s['timestamp']}]({s['url']})** — {s['text'][:240]}...")
 
-prompt = st.chat_input("Ask a question about the lecture...")
+prompt = st.chat_input("Ask a question about the lecture...") or st.session_state.pop("pending_prompt", None)
 if prompt:
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
@@ -224,14 +276,15 @@ if prompt:
         with st.spinner("Searching transcript and generating answer..."):
             try:
                 result = answer_question(question=prompt, video_id=target_vid, top_k=4)
-                st.markdown(result["answer"])
+                answer_md = linkify_timestamps(result["answer"], result["sources"], target_vid)
+                st.markdown(answer_md)
                 if result["sources"]:
                     with st.expander("View Timestamped Sources"):
                         for s in result["sources"]:
                             st.markdown(f"- **[{s['timestamp']}]({s['url']})** — {s['text'][:240]}...")
                 st.session_state.messages.append({
                     "role": "assistant",
-                    "content": result["answer"],
+                    "content": answer_md,
                     "sources": result["sources"],
                 })
             except Exception as exc:
