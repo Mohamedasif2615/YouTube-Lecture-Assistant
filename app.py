@@ -48,6 +48,24 @@ st.markdown(
         background: #14100D; border: 1px solid rgba(245, 158, 11, 0.18); border-radius: .85rem; padding: .7rem .9rem; gap: .5rem;
     }
     [data-testid="stSidebar"] hr { border-color: rgba(245, 158, 11, 0.15); margin: 1.2rem 0 0; }
+    [data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div { background: transparent !important; }
+    .bg-anim { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+    [data-testid="stMain"] .block-container, [data-testid="stBottom"] { position: relative; z-index: 1; }
+    .bg-anim .orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .22; }
+    .bg-anim .o1 { width: 26rem; height: 26rem; background: #F59E0B; left: 22%; top: -8rem; animation: drift1 22s ease-in-out infinite alternate; }
+    .bg-anim .o2 { width: 22rem; height: 22rem; background: #B45309; right: -5rem; top: 35%; animation: drift2 26s ease-in-out infinite alternate; }
+    .bg-anim .o3 { width: 20rem; height: 20rem; background: #FBBF24; left: 40%; bottom: -9rem; opacity: .14; animation: drift3 30s ease-in-out infinite alternate; }
+    .bg-anim .sym { position: absolute; bottom: -4rem; color: #F59E0B; opacity: 0; animation: floatup linear infinite; font-family: Fraunces, serif; }
+    @keyframes drift1 { to { transform: translate(14rem, 9rem) scale(1.2); } }
+    @keyframes drift2 { to { transform: translate(-16rem, -8rem) scale(1.15); } }
+    @keyframes drift3 { to { transform: translate(-12rem, -10rem) scale(1.25); } }
+    @keyframes floatup {
+        0% { transform: translateY(0) rotate(0deg); opacity: 0; }
+        12% { opacity: .22; }
+        85% { opacity: .18; }
+        100% { transform: translateY(-115vh) rotate(25deg); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .bg-anim * { animation: none !important; } }
     .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin: 2.2rem 0 1rem; }
     .how div {
         background: #221B16; border: 1px solid rgba(245, 158, 11, 0.16); border-radius: 1rem; padding: 1.2rem 1.25rem;
@@ -56,6 +74,21 @@ st.markdown(
     .how span.n { color: #F59E0B; font-weight: 700; font-size: .85rem; letter-spacing: .08em; }
     .how p { margin: 0; color: #CDBFA3; font-size: .93rem; line-height: 1.5; }
     </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+    <div class="bg-anim">
+      <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span>
+      <span class="sym" style="left:30%;font-size:2.2rem;animation-duration:19s;animation-delay:0s">&#9654;</span>
+      <span class="sym" style="left:46%;font-size:1.6rem;animation-duration:24s;animation-delay:6s">?</span>
+      <span class="sym" style="left:60%;font-size:2.6rem;animation-duration:21s;animation-delay:2s">&#127891;</span>
+      <span class="sym" style="left:72%;font-size:1.8rem;animation-duration:26s;animation-delay:10s">&#9654;</span>
+      <span class="sym" style="left:84%;font-size:1.5rem;animation-duration:18s;animation-delay:4s">?</span>
+      <span class="sym" style="left:38%;font-size:1.4rem;animation-duration:28s;animation-delay:13s">&#127891;</span>
+    </div>
     """,
     unsafe_allow_html=True,
 )
