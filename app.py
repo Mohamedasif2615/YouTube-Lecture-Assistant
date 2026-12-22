@@ -50,8 +50,9 @@ st.markdown(
     .vid-card a { color: #F59E0B; text-decoration: none; font-weight: 700; font-size: .8rem; border: 1px solid rgba(245,158,11,.5);
         border-radius: .5rem; padding: .15rem .5rem; white-space: nowrap; }
     .vid-card a:hover { background: #F59E0B; color: #14100D; }
+    [data-testid="stSidebar"] [data-testid="stVideo"], [data-testid="stSidebar"] iframe { border-radius: .85rem; border: 1px solid rgba(245, 158, 11, 0.3); margin-top: .9rem; }
     .vid-thumb { display: block; width: 100%; border-radius: .85rem; border: 1px solid rgba(245, 158, 11, 0.3); margin-top: .9rem; }
-    .vid-title { color: #FEF3C7; font-weight: 600; font-size: .92rem; line-height: 1.35; margin: .5rem 0 0; }
+    .vid-title { color: #FEF3C7; font-weight: 600; font-size: .92rem; line-height: 1.35; margin: .5rem 0 1rem; }
     [data-testid="stChatInput"] { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); border-radius: 1rem; }
     [data-testid="stSidebar"] { border-right: 1px solid rgba(245, 158, 11, 0.18); }
     [data-testid="stSidebar"] h2 { font-size: 1.35rem; margin-bottom: .2rem; }
@@ -197,11 +198,8 @@ with st.sidebar:
 
     if st.session_state.video_id:
         _vid = st.session_state.video_id
-        st.markdown(
-            f'<img class="vid-thumb" src="https://img.youtube.com/vi/{_vid}/hqdefault.jpg" alt="" onerror="this.remove()">'
-            f'<p class="vid-title">{html.escape(st.session_state.video_title or "Active lecture")}</p>',
-            unsafe_allow_html=True,
-        )
+        st.video(f"https://www.youtube.com/watch?v={_vid}")
+        st.markdown(f'<p class="vid-title">{html.escape(st.session_state.video_title or "Active lecture")}</p>', unsafe_allow_html=True)
 
     with st.expander("Or paste the transcript yourself", expanded=st.session_state.show_manual):
         st.caption(
