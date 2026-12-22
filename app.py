@@ -11,7 +11,10 @@ st.markdown(
     """
     <style>
     .block-container { padding-top: 3.2rem; max-width: 62rem; }
-    h1 { letter-spacing: -0.01em; }
+    h1, h2, h3 { color: #FCD34D !important; letter-spacing: -0.01em; }
+    h1 { background: linear-gradient(90deg, #FDE68A, #F59E0B); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+    [data-testid="stCaptionContainer"] { color: #D8C9AE !important; }
+    .how b { color: #FDE68A; }
     .stButton > button {
         border: 1px solid rgba(245, 158, 11, 0.45);
         transition: background .15s ease, color .15s ease, transform .15s ease;
