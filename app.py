@@ -1,5 +1,5 @@
 import streamlit as st
-from ingest import extract_video_id, fetch_and_chunk_transcript
+from ingest import extract_video_id, load_transcript_chunks
 from index_store import index_chunks
 from rag_answer import answer_question
 
@@ -11,6 +11,25 @@ if "video_id" not in st.session_state:
     st.session_state.video_id = None
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "show_manual" not in st.session_state:
+    st.session_state.show_manual = False
+
+
+def index_video(url: str, pasted: str | None = None) -> None:
+    """Fetch (or parse) the transcript, index it, and report the result in the sidebar."""
+    with st.spinner("Getting the transcript and generating embeddings (long videos can take a minute)..."):
+        try:
+            chunks, method = load_transcript_chunks(url, pasted_transcript=pasted)
+            count = index_chunks(chunks)
+            vid = extract_video_id(url)
+            st.session_state.video_id = vid
+            st.session_state.messages = []
+            st.session_state.show_manual = False
+            st.success(f"Indexed {count} chunks for video ID `{vid}` using {method}.")
+        except Exception as exc:
+            st.session_state.show_manual = True
+            st.error(f"Indexing failed: {exc}")
+            st.info("You can also paste the transcript yourself in the box below.")
 
 with st.sidebar:
     st.header("1. Index a Video")
@@ -19,16 +38,19 @@ with st.sidebar:
         if not yt_url.strip():
             st.warning("Paste a YouTube URL first.")
         else:
-            with st.spinner("Fetching transcript and generating embeddings..."):
-                try:
-                    chunks = fetch_and_chunk_transcript(yt_url.strip())
-                    count = index_chunks(chunks)
-                    vid = extract_video_id(yt_url.strip())
-                    st.session_state.video_id = vid
-                    st.session_state.messages = []
-                    st.success(f"Indexed {count} chunks for video ID `{vid}`.")
-                except Exception as exc:
-                    st.error(f"Indexing failed: {exc}")
+            index_video(yt_url.strip())
+
+    with st.expander("Or paste the transcript yourself", expanded=st.session_state.show_manual):
+        st.caption(
+            "On YouTube, open the video, click ...more, then Show transcript, and copy it "
+            "with its times (for example 0:03 Welcome...). The URL above is still needed."
+        )
+        pasted_text = st.text_area("Transcript", height=160, label_visibility="collapsed")
+        if st.button("Index pasted transcript", use_container_width=True):
+            if not yt_url.strip() or not pasted_text.strip():
+                st.warning("Add the YouTube URL and the transcript text first.")
+            else:
+                index_video(yt_url.strip(), pasted_text)
 
     st.divider()
     search_scope = st.radio(

@@ -1,5 +1,25 @@
+import os
 import re
+
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
 from youtube_transcript_api import YouTubeTranscriptApi
+
+load_dotenv()
+
+# Model used to read the video directly when YouTube blocks caption downloads.
+TRANSCRIBE_MODEL = os.getenv("GEMINI_TRANSCRIBE_MODEL", "gemini-2.5-flash")
+
+TRANSCRIBE_PROMPT = (
+    "Transcribe the spoken audio of this video word for word, in the language it is spoken in. "
+    "Write plain text only: one paragraph for every ~45 seconds of speech. "
+    "Start each paragraph with its start time in square brackets, like [00:00], [00:45], [01:30], "
+    "or [1:02:15] for videos longer than an hour. Do not add any other commentary, headings or summary."
+)
+
+# Matches "[MM:SS] text", "MM:SS text", "[H:MM:SS] text" and a bare "0:03" line.
+TIMESTAMP_LINE = re.compile(r"^\s*\[?(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]?[\s\-\u2013:]*(.*)$")
 
 
 def extract_video_id(url_or_id: str) -> str:
@@ -21,34 +41,107 @@ def format_timestamp(seconds: float) -> str:
     return f"{hrs:02d}:{mins:02d}:{secs:02d}" if hrs else f"{mins:02d}:{secs:02d}"
 
 
-def fetch_and_chunk_transcript(video_url: str, window_seconds: int = 45) -> list[dict]:
-    """Fetch captions and merge short lines into ~45-second chunks."""
-    video_id = extract_video_id(video_url)
-    transcript = YouTubeTranscriptApi().fetch(video_id)
+# --------------------------------------------------------------------------- #
+# Transcript sources. Each returns a list of {"start": float, "end": float, "text": str}.
+# --------------------------------------------------------------------------- #
 
+def _caption_api() -> YouTubeTranscriptApi:
+    """YouTube blocks most cloud servers. An optional proxy can be set with YT_PROXY_URL
+    (for example http://user:pass@host:port) or Webshare credentials."""
+    proxy_url = os.getenv("YT_PROXY_URL")
+    ws_user, ws_pass = os.getenv("WEBSHARE_PROXY_USERNAME"), os.getenv("WEBSHARE_PROXY_PASSWORD")
+    if proxy_url:
+        from youtube_transcript_api.proxies import GenericProxyConfig
+
+        return YouTubeTranscriptApi(proxy_config=GenericProxyConfig(http_url=proxy_url, https_url=proxy_url))
+    if ws_user and ws_pass:
+        from youtube_transcript_api.proxies import WebshareProxyConfig
+
+        return YouTubeTranscriptApi(proxy_config=WebshareProxyConfig(proxy_username=ws_user, proxy_password=ws_pass))
+    return YouTubeTranscriptApi()
+
+
+def _segments_from_captions(video_id: str) -> list[dict]:
+    transcript = _caption_api().fetch(video_id)
+    return [
+        {"start": s.start, "end": s.start + s.duration, "text": s.text.strip()}
+        for s in transcript
+        if s.text.strip()
+    ]
+
+
+def _timed_paragraphs_to_segments(text: str, window_seconds: int) -> list[dict]:
+    """Turn '[MM:SS] text' paragraphs into segments. A segment ends where the next one starts."""
+    entries: list[list] = []  # [start_seconds, [text parts]]
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        m = TIMESTAMP_LINE.match(line)
+        if m:
+            hrs, mins, secs, rest = m.groups()
+            start = int(hrs or 0) * 3600 + int(mins) * 60 + int(secs)
+            entries.append([start, [rest.strip()] if rest.strip() else []])
+        elif entries:
+            entries[-1][1].append(line)  # continuation of the previous paragraph
+
+    segments = []
+    for i, (start, parts) in enumerate(entries):
+        body = " ".join(parts).strip()
+        if not body:
+            continue
+        end = entries[i + 1][0] if i + 1 < len(entries) else start + window_seconds
+        segments.append({"start": float(start), "end": float(max(end, start + 1)), "text": body})
+    return segments
+
+
+def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
+    """Ask Gemini to watch the video. This runs on Google's servers, so YouTube does not block it."""
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set.")
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(
+        model=TRANSCRIBE_MODEL,
+        contents=types.Content(
+            parts=[
+                types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}")),
+                types.Part(text=TRANSCRIBE_PROMPT),
+            ]
+        ),
+        config=types.GenerateContentConfig(
+            temperature=0.0,
+            max_output_tokens=60000,
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
+        ),
+    )
+    segments = _timed_paragraphs_to_segments(response.text or "", window_seconds)
+    if not segments:
+        raise RuntimeError("Gemini returned no timestamped transcript for this video.")
+    return segments
+
+
+def parse_pasted_transcript(text: str, window_seconds: int = 45) -> list[dict]:
+    """Parse a transcript copied from YouTube ('Show transcript') or any '[MM:SS] text' list."""
+    segments = _timed_paragraphs_to_segments(text, window_seconds)
+    if not segments:
+        raise ValueError(
+            "No timestamps found. Paste the transcript with its times, for example:\n0:03 Welcome to the lecture..."
+        )
+    return segments
+
+
+# --------------------------------------------------------------------------- #
+# Chunking
+# --------------------------------------------------------------------------- #
+
+def _chunk_segments(video_id: str, segments: list[dict], window_seconds: int) -> list[dict]:
     chunks = []
-    current_texts = []
+    current_texts: list[str] = []
     window_start = None
+    last_end = 0.0
 
-    for snippet in transcript:
-        if window_start is None:
-            window_start = snippet.start
-
-        current_texts.append(snippet.text.strip())
-
-        if (snippet.start + snippet.duration) - window_start >= window_seconds:
-            start_sec = int(window_start)
-            chunks.append({
-                "video_id": video_id,
-                "start_seconds": start_sec,
-                "timestamp": format_timestamp(start_sec),
-                "url": f"https://youtu.be/{video_id}?t={start_sec}",
-                "text": " ".join(current_texts),
-            })
-            current_texts = []
-            window_start = None
-
-    if current_texts and window_start is not None:
+    def flush():
         start_sec = int(window_start)
         chunks.append({
             "video_id": video_id,
@@ -58,13 +151,54 @@ def fetch_and_chunk_transcript(video_url: str, window_seconds: int = 45) -> list
             "text": " ".join(current_texts),
         })
 
+    for seg in segments:
+        if window_start is None:
+            window_start = seg["start"]
+        current_texts.append(seg["text"])
+        last_end = seg["end"]
+        if last_end - window_start >= window_seconds:
+            flush()
+            current_texts, window_start = [], None
+
+    if current_texts and window_start is not None:
+        flush()
     return chunks
 
 
+def load_transcript_chunks(
+    video_url: str, window_seconds: int = 45, pasted_transcript: str | None = None
+) -> tuple[list[dict], str]:
+    """Return (chunks, method). Tries captions first, then Gemini, unless a transcript was pasted."""
+    video_id = extract_video_id(video_url)
+
+    if pasted_transcript and pasted_transcript.strip():
+        segments = parse_pasted_transcript(pasted_transcript, window_seconds)
+        return _chunk_segments(video_id, segments, window_seconds), "pasted transcript"
+
+    try:
+        segments = _segments_from_captions(video_id)
+        return _chunk_segments(video_id, segments, window_seconds), "YouTube captions"
+    except Exception as caption_error:
+        try:
+            segments = _segments_from_gemini(video_id, window_seconds)
+            return _chunk_segments(video_id, segments, window_seconds), "Gemini (captions were blocked)"
+        except Exception as gemini_error:
+            raise RuntimeError(
+                "Could not get a transcript. "
+                f"YouTube captions: {type(caption_error).__name__}. "
+                f"Gemini fallback: {gemini_error}"
+            ) from gemini_error
+
+
+def fetch_and_chunk_transcript(video_url: str, window_seconds: int = 45) -> list[dict]:
+    """Backward-compatible wrapper that returns only the chunks."""
+    return load_transcript_chunks(video_url, window_seconds)[0]
+
+
 if __name__ == "__main__":
-    test_url = input("Paste a YouTube video URL (with captions): ").strip()
-    chunks = fetch_and_chunk_transcript(test_url)
-    print(f"\nCreated {len(chunks)} chunks.\n")
+    test_url = input("Paste a YouTube video URL: ").strip()
+    chunks, method = load_transcript_chunks(test_url)
+    print(f"\nCreated {len(chunks)} chunks using {method}.\n")
     for c in chunks[:3]:
         print(f"[{c['timestamp']}] ({c['url']})")
         print(c["text"][:200] + "...\n")
