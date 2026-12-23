@@ -1,7 +1,7 @@
 import os
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from dotenv import load_dotenv
 from google import genai
@@ -115,7 +115,7 @@ def _call_with_retries(fn):
 
 MAX_SLICES = 48      # up to 4 hours of video
 SLICE_SECONDS = 300  # each Gemini call transcribes a 5-minute slice, and slices run in parallel
-WAVE_SIZE = 8        # slices running at once
+WAVE_SIZE = 12       # slices running at once (12 x 5 min = the first hour of video in one round)
 FRAME_RATE = 0.25    # sample 1 frame every 4 s: lectures are about the audio, and fewer frames is faster
 
 
@@ -186,7 +186,7 @@ def _transcribe_slice(client, video_id: str, start: int, end: int) -> list[dict]
     return segments
 
 
-def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
+def _segments_from_gemini(video_id: str, window_seconds: int, progress=None) -> list[dict]:
     """Ask Gemini to watch the video. This runs on Google's servers, so YouTube does not block it.
 
     The video is cut into 10-minute slices that are transcribed in parallel, which is several
@@ -199,26 +199,26 @@ def _segments_from_gemini(video_id: str, window_seconds: int) -> list[dict]:
 
     results: dict[int, list[dict]] = {}
     errors: dict[int, Exception] = {}
-    duration = _probe_duration(client, video_id)
-    # Known length: start every slice at once (plus one spare in case the estimate is short).
-    first_wave = min(MAX_SLICES, -(-duration // SLICE_SECONDS) + 1) if duration else WAVE_SIZE
     index = 0
     while index < MAX_SLICES:
-        size = first_wave if index == 0 else WAVE_SIZE
-        wave = list(range(index, min(index + size, MAX_SLICES)))
-        with ThreadPoolExecutor(max_workers=min(len(wave), WAVE_SIZE)) as pool:
+        wave = list(range(index, min(index + WAVE_SIZE, MAX_SLICES)))
+        done = 0
+        with ThreadPoolExecutor(max_workers=len(wave)) as pool:
             futures = {
-                i: pool.submit(_transcribe_slice, client, video_id, i * SLICE_SECONDS, (i + 1) * SLICE_SECONDS)
+                pool.submit(_transcribe_slice, client, video_id, i * SLICE_SECONDS, (i + 1) * SLICE_SECONDS): i
                 for i in wave
             }
-            for i, fut in futures.items():
+            for fut in as_completed(futures):  # collected on the calling thread, so progress can update the UI
+                i = futures[fut]
                 try:
                     results[i] = fut.result()
                 except Exception as exc:
                     errors[i] = exc
-        index += size
-        last = wave[-1]
-        if not results.get(last):  # the last slice of the wave was empty or failed: the video ended
+                done += 1
+                if progress:
+                    progress(done, len(wave))
+        index += WAVE_SIZE
+        if not results.get(wave[-1]):  # the last slice of the wave was empty or failed: the video ended
             break
 
     if 0 in errors:
@@ -279,7 +279,7 @@ def _chunk_segments(video_id: str, segments: list[dict], window_seconds: int) ->
 
 
 def load_transcript_chunks(
-    video_url: str, window_seconds: int = 45, pasted_transcript: str | None = None
+    video_url: str, window_seconds: int = 45, pasted_transcript: str | None = None, progress=None
 ) -> tuple[list[dict], str]:
     """Return (chunks, method). Tries captions first, then Gemini, unless a transcript was pasted."""
     video_id = extract_video_id(video_url)
@@ -293,7 +293,7 @@ def load_transcript_chunks(
         return _chunk_segments(video_id, segments, window_seconds), "YouTube captions"
     except Exception as caption_error:
         try:
-            segments = _segments_from_gemini(video_id, window_seconds)
+            segments = _segments_from_gemini(video_id, window_seconds, progress)
             return _chunk_segments(video_id, segments, window_seconds), "Gemini (captions were blocked)"
         except Exception as gemini_error:
             raise RuntimeError(

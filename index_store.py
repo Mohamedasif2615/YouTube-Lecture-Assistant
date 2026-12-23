@@ -41,6 +41,14 @@ def embed_texts(client: genai.Client, texts: list[str]) -> list[list[float]]:
         return [vec for part in pool.map(lambda b: _embed_batch(client, b), batches) for vec in part]
 
 
+def video_is_indexed(video_id: str) -> bool:
+    """True if this video already has chunks in the store, so it does not need to be transcribed again."""
+    try:
+        return bool(get_collection().get(where={"video_id": video_id}, limit=1)["ids"])
+    except Exception:
+        return False
+
+
 def index_chunks(chunks: list[dict]) -> int:
     if not chunks:
         return 0

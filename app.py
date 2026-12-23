@@ -3,7 +3,7 @@ import time
 
 import streamlit as st
 from ingest import extract_video_id, load_transcript_chunks
-from index_store import index_chunks
+from index_store import index_chunks, video_is_indexed
 from rag_answer import answer_question
 from ui_helpers import fetch_video_title, linkify_timestamps
 
@@ -172,18 +172,34 @@ if "show_manual" not in st.session_state:
 
 def index_video(url: str, pasted: str | None = None) -> None:
     """Fetch (or parse) the transcript, index it, and report the result in the sidebar."""
-    with st.spinner("Getting the transcript and generating embeddings (long videos can take a minute)..."):
-        started = time.time()
+    started = time.time()
+    bar = st.progress(0.05, text="Getting the transcript...")
+
+    def on_progress(done: int, total: int) -> None:
+        bar.progress(0.1 + 0.7 * done / total, text=f"Transcribing the video: {done}/{total} parts done")
+
+    with st.spinner("Working..."):
         try:
-            chunks, method = load_transcript_chunks(url, pasted_transcript=pasted)
-            count = index_chunks(chunks)
             vid = extract_video_id(url)
+            if pasted is None and video_is_indexed(vid):  # already in the library: skip the slow steps
+                st.session_state.video_id = vid
+                st.session_state.video_title = fetch_video_title(vid)
+                st.session_state.messages = []
+                st.session_state.show_manual = False
+                bar.empty()
+                st.success(f"Video `{vid}` was already indexed, so it is ready to use.")
+                return
+            chunks, method = load_transcript_chunks(url, pasted_transcript=pasted, progress=on_progress)
+            bar.progress(0.85, text="Creating embeddings...")
+            count = index_chunks(chunks)
+            bar.empty()
             st.session_state.video_id = vid
             st.session_state.video_title = fetch_video_title(vid)
             st.session_state.messages = []
             st.session_state.show_manual = False
             st.success(f"Indexed {count} chunks for video ID `{vid}` using {method} in {time.time() - started:.0f}s.")
         except Exception as exc:
+            bar.empty()
             st.session_state.show_manual = True
             st.error(f"Indexing failed: {exc}")
             st.info("You can also paste the transcript yourself in the box below.")
