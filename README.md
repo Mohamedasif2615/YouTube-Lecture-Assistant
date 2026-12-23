@@ -1,4 +1,14 @@
-﻿# YouTube Lecture Assistant
+---
+title: YouTube Lecture Assistant
+emoji: 🎓
+colorFrom: yellow
+colorTo: gray
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
+# YouTube Lecture Assistant
 
 A local Retrieval-Augmented Generation (RAG) app built with Streamlit, youtube-transcript-api, ChromaDB, and Google Gemini (google-genai) to index YouTube lecture transcripts and answer questions with timestamped citations.
 
@@ -21,3 +31,9 @@ YouTube refuses caption requests from most cloud servers, so the app now works i
 3. If both fail, paste the transcript from YouTube (Show transcript) into the sidebar box.
 
 Optional: set `YT_PROXY_URL` (or `WEBSHARE_PROXY_USERNAME` and `WEBSHARE_PROXY_PASSWORD`) in your Streamlit secrets to send caption requests through a proxy.
+
+## Deploy on Hugging Face Spaces (free, no Streamlit badge)
+1. Create a Space at https://huggingface.co/new-space, choose the **Docker** SDK (Blank template) and the free CPU hardware.
+2. Upload this repository's files to the Space (or push to it with git).
+3. In the Space, open **Settings > Variables and secrets** and add a secret named `GEMINI_API_KEY`.
+4. The Space builds from the `Dockerfile` and serves the app at `https://<username>-<space-name>.hf.space`.
