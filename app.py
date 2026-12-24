@@ -1,10 +1,11 @@
 import html
 import os
 import time
+import uuid
 
 import streamlit as st
 import streamlit.components.v1 as components
-from auth import check_login, load_users
+from auth import check_login, load_demo, load_users
 from ingest import extract_video_id, load_transcript_chunks
 from index_store import index_chunks, library_videos, video_is_indexed
 from rag_answer import answer_question
@@ -157,6 +158,12 @@ st.markdown(
     .st-key-login [data-testid="stFormSubmitButton"] button {
         background: #eab308; color: #14120f; font-weight: 700; border: none; border-radius: 10px; padding: .6rem 1rem; }
     .st-key-login [data-testid="stFormSubmitButton"] button:hover { filter: brightness(1.05); transform: translateY(-1px); background: #eab308; color: #14120f; }
+    .demo-box { margin-top: 1rem; background: rgba(245, 158, 11, 0.08); border: 1px dashed rgba(245, 158, 11, 0.4); border-radius: 12px; padding: .7rem .9rem; }
+    .demo-box b { color: #eab308; font-size: .7rem; letter-spacing: .12em; }
+    .demo-box p { margin: .35rem 0 0; color: #F5F2EB; font-size: .9rem; line-height: 1.7; }
+    .demo-box code { background: rgba(0,0,0,.3); color: #FDE68A; padding: .05rem .4rem; border-radius: .3rem; }
+    .st-key-demo_login button { margin-top: .6rem; background: transparent; color: #FDE68A; border: 1px solid rgba(245, 158, 11, 0.5); border-radius: 10px; }
+    .st-key-demo_login button:hover { background: rgba(245, 158, 11, 0.15); color: #FDE68A; transform: none; }
     .login-title { font-family: Fraunces, serif; font-size: 1.5rem; font-weight: 700; color: #FCD34D; margin: 0 0 .2rem; }
     .login-sub { color: #A89F90; font-size: .88rem; margin: 0 0 1rem; }
     .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin: 2.2rem 0 1rem; }
@@ -207,6 +214,8 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "user" not in st.session_state:
     st.session_state.user = None
+if "scope" not in st.session_state:
+    st.session_state.scope = None
 if "video_title" not in st.session_state:
     st.session_state.video_title = None
 if "index_status" not in st.session_state:
@@ -299,7 +308,16 @@ def player_html(video_id: str, duration: str) -> str:
 
 
 if not st.session_state.user:
+    _demo = load_demo()
     _users = load_users()
+    if _demo:
+        _users.setdefault(_demo[0], _demo[1])
+
+    def _sign_in(user: str) -> None:
+        st.session_state.user = user
+        # Everyone shares the public demo ID, so give each browser session its own private library.
+        st.session_state.scope = f"{user}-{uuid.uuid4().hex[:8]}" if _demo and user == _demo[0] else user
+
     st.markdown(
         '<style>[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] { display: none; }</style>',
         unsafe_allow_html=True,
@@ -307,7 +325,7 @@ if not st.session_state.user:
     _, mid, _ = st.columns([1, 1.3, 1])
     with mid:
         with st.container(key="login"):
-            st.markdown('<p class="login-title">Sign in</p><p class="login-sub">Use the user ID and password you were given.</p>', unsafe_allow_html=True)
+            st.markdown('<p class="login-title">Sign in</p><p class="login-sub">Sign in with your account, or try the demo below.</p>', unsafe_allow_html=True)
             if not _users:
                 st.error("Login is not set up yet. The owner needs to add an APP_USERS setting (see the README).")
             else:
@@ -316,15 +334,24 @@ if not st.session_state.user:
                     _pw = st.text_input("Password", type="password", autocomplete="current-password")
                     _go = st.form_submit_button("Sign in", width="stretch")
                 if _go:
-                    _ok, _msg = check_login(_users, _uid, _pw)
+                    _ok, _msg = check_login(_users, _uid, _pw, no_lockout=_demo[0] if _demo else None)
                     if _ok:
-                        st.session_state.user = _ok
+                        _sign_in(_ok)
                         st.rerun()
                     else:
                         st.error(_msg)
+                if _demo:
+                    st.markdown(
+                        '<div class="demo-box"><b>TRY THE DEMO</b>'
+                        f'<p>User ID: <code>{html.escape(_demo[0])}</code><br>Password: <code>{html.escape(_demo[1])}</code></p></div>',
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("Sign in as demo", key="demo_login", icon=":material/play_arrow:", width="stretch"):
+                        _sign_in(_demo[0])
+                        st.rerun()
     st.stop()
 
-USER = st.session_state.user
+USER = st.session_state.scope or st.session_state.user  # private data scope (per session for the demo ID)
 
 with st.sidebar:
     st.header("Import a Video")
@@ -411,7 +438,7 @@ with st.sidebar:
         index=0 if st.session_state.video_id else 1,
     )
     st.divider()
-    st.markdown(f'<p class="vid-sub">Signed in as <b style="color:#FDE68A">{html.escape(USER)}</b></p>', unsafe_allow_html=True)
+    st.markdown(f'<p class="vid-sub">Signed in as <b style="color:#FDE68A">{html.escape(st.session_state.user)}</b></p>', unsafe_allow_html=True)
     st.button("Sign out", key="signout", icon=":material/logout:", on_click=sign_out, width="stretch")
 
 if not st.session_state.messages:

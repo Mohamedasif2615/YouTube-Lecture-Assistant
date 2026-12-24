@@ -48,3 +48,9 @@ The app asks for a user ID and password before anything else. Accounts are set b
 - If `APP_USERS` is empty the app stays locked and shows a notice instead of opening to everyone.
 - Each user has a separate library: other users' videos and answers are never searched.
 - Five wrong passwords for an ID lock that ID for five minutes.
+
+### Public demo account
+The login page also shows a demo account (`demo` / `demo1234`) with a one-click "Sign in as demo" button, so visitors can try the app without asking for an account.
+- Every demo visitor gets a private library for their browser session, so strangers never see each other's lectures.
+- The demo ID can never be locked out by wrong passwords.
+- Change it with `DEMO_LOGIN=id:password`, or remove it with `DEMO_LOGIN=off` (environment setting on Render).
