@@ -49,6 +49,23 @@ def video_is_indexed(video_id: str) -> bool:
         return False
 
 
+def library_videos() -> list[dict]:
+    """Every indexed video with its chunk count and approximate length (last chunk start + one window)."""
+    try:
+        metadatas = get_collection().get(include=["metadatas"])["metadatas"] or []
+    except Exception:
+        return []
+    stats: dict[str, dict] = {}
+    for m in metadatas:
+        d = stats.setdefault(m["video_id"], {"video_id": m["video_id"], "chunks": 0, "last": 0})
+        d["chunks"] += 1
+        d["last"] = max(d["last"], int(m.get("start_seconds", 0)))
+    return [
+        {"video_id": d["video_id"], "chunks": d["chunks"], "duration": d["last"] + 45}
+        for d in sorted(stats.values(), key=lambda d: d["video_id"])
+    ]
+
+
 def index_chunks(chunks: list[dict]) -> int:
     if not chunks:
         return 0

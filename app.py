@@ -2,10 +2,11 @@ import html
 import time
 
 import streamlit as st
+import streamlit.components.v1 as components
 from ingest import extract_video_id, load_transcript_chunks
-from index_store import index_chunks, video_is_indexed
+from index_store import index_chunks, library_videos, video_is_indexed
 from rag_answer import answer_question
-from ui_helpers import fetch_video_title, linkify_timestamps
+from ui_helpers import fetch_video_info, format_duration, linkify_timestamps, time_ago
 
 st.set_page_config(page_title="YouTube Lecture Assistant", page_icon="🎓", layout="wide")
 st.title("🎓 YouTube Lecture Assistant")
@@ -44,41 +45,68 @@ st.markdown(
         border-radius: 999px; font-size: .85rem; padding: .3rem .95rem; white-space: nowrap;
     }
     .st-key-pills .stButton > button:hover { background: #F59E0B; color: #14100D; }
-    .vid-card { border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.07); border-radius: .85rem;
-        padding: .7rem .9rem; margin-top: .8rem; display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
-    .vid-card small { display: block; color: #F59E0B; font-weight: 700; letter-spacing: .08em; font-size: .68rem; }
-    .vid-card code { font-size: .85rem; color: #FDE68A; background: transparent; padding: 0; }
-    .vid-card a { color: #F59E0B; text-decoration: none; font-weight: 700; font-size: .8rem; border: 1px solid rgba(245,158,11,.5);
-        border-radius: .5rem; padding: .15rem .5rem; white-space: nowrap; }
-    .vid-card a:hover { background: #F59E0B; color: #14100D; }
-    [data-testid="stSidebar"] [data-testid="stVideo"], [data-testid="stSidebar"] iframe { border-radius: .85rem; border: 1px solid rgba(245, 158, 11, 0.3); margin-top: .9rem; }
-    .vid-thumb { display: block; width: 100%; border-radius: .85rem; border: 1px solid rgba(245, 158, 11, 0.3); margin-top: .9rem; }
-    .vid-title { color: #FEF3C7; font-weight: 600; font-size: .92rem; line-height: 1.35; margin: .5rem 0 1rem; }
     [data-testid="stChatInput"] { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); border-radius: 1rem; }
-    [data-testid="stSidebar"] { border-right: 1px solid rgba(245, 158, 11, 0.18); }
-    [data-testid="stSidebar"] h2 { font-size: 1.35rem; margin-bottom: .2rem; }
-    .side-sub { color: #CDBFA3; font-size: .85rem; margin: 0 0 1.1rem; }
-    .side-label { color: #F59E0B; font-size: .72rem; font-weight: 700; letter-spacing: .1em; margin: 1.4rem 0 .5rem; }
-    [data-testid="stSidebar"] [data-testid="stTextInput"] input,
+    [data-testid="stSidebar"] { background: #171512; border-right: 1px solid rgba(245, 158, 11, 0.14); }
+    [data-testid="stSidebarContent"] { padding-left: 0; padding-right: 0; }
+    [data-testid="stSidebarUserContent"] { padding: 1.25rem 1.25rem 1.5rem; }
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .85rem; }
+    [data-testid="stSidebar"] h2 { font-size: 1.45rem; margin: 0; padding: 0; letter-spacing: -0.01em; }
+    .side-sub { color: #A89F90; font-size: .84rem; margin: -.35rem 0 .2rem; }
+    .side-label { color: #A89F90; font-size: .7rem; font-weight: 700; letter-spacing: .12em; margin: .3rem 0 -.1rem; }
+    .side-label b { color: #eab308; font-weight: 700; }
+    [data-testid="stSidebar"] [data-testid="stTextInput"] label p {
+        color: #A89F90; font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+    }
+    [data-testid="stSidebar"] [data-testid="stTextInput"] input {
+        background: #1F1B17; border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 10px;
+        text-overflow: ellipsis; white-space: nowrap; overflow: hidden; padding-right: 2.4rem; color: #F5F2EB;
+    }
     [data-testid="stSidebar"] textarea {
-        background: #14100D; border: 1px solid rgba(245, 158, 11, 0.25); border-radius: .75rem;
+        background: #1F1B17; border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 10px;
     }
     [data-testid="stSidebar"] [data-testid="stTextInput"] input:focus,
-    [data-testid="stSidebar"] textarea:focus { border-color: #F59E0B; box-shadow: 0 0 0 1px #F59E0B; }
+    [data-testid="stSidebar"] textarea:focus { border-color: #eab308; box-shadow: 0 0 0 1px #eab308; }
+    .st-key-urlbox { position: relative; }
+    .st-key-clear_url { position: absolute !important; right: 6px; bottom: 6px; width: auto !important; z-index: 3; }
+    .st-key-clear_url button {
+        min-height: 0; width: 28px; height: 28px; padding: 0; background: transparent !important;
+        border: none !important; color: #A89F90 !important; box-shadow: none !important; border-radius: 8px;
+    }
+    .st-key-clear_url button:hover { color: #eab308 !important; background: rgba(245, 158, 11, 0.12) !important; transform: none; }
     [data-testid="stSidebar"] .stButton > button {
-        background: #F59E0B; color: #14100D; font-weight: 700; border: none; padding: .6rem 1rem;
-        box-shadow: 0 4px 14px rgba(245, 158, 11, 0.25);
+        background: #1F1B17; color: #F5F2EB; border: 1px solid rgba(245, 158, 11, 0.22); border-radius: 10px;
+        font-weight: 600; padding: .5rem .9rem; box-shadow: none;
     }
-    [data-testid="stSidebar"] .stButton > button:hover { background: #FBBF24; color: #14100D; transform: translateY(-1px); }
-    [data-testid="stSidebar"] [data-testid="stExpander"] {
-        background: #14100D; border: 1px dashed rgba(245, 158, 11, 0.35); border-radius: .85rem;
+    [data-testid="stSidebar"] .stButton > button:hover { background: #2A241E; border-color: rgba(245, 158, 11, 0.5); color: #FEF3C7; transform: none; }
+    .st-key-fetch .stButton > button {
+        background: #eab308; color: #14120f; font-weight: 700; border: none; border-radius: 10px; padding: .65rem 1rem;
+        transition: filter .15s ease, transform .15s ease;
     }
-    [data-testid="stSidebar"] [data-testid="stExpander"] summary { font-size: .92rem; }
-    [data-testid="stSidebar"] [data-testid="stRadio"] label p { font-size: .95rem; }
+    .st-key-fetch .stButton > button:hover { background: #eab308; color: #14120f; filter: brightness(1.05); transform: translateY(-1px); }
+    .st-key-fetch .stButton > button p { font-weight: 700; font-size: .92rem; white-space: nowrap; }
+    .status-card { margin-bottom: .85rem; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.28); border-radius: 12px; padding: .75rem .9rem; color: #a7f3d0; }
+    .status-card .pill { display: inline-flex; align-items: center; gap: .3rem; font-size: .68rem; font-weight: 700; letter-spacing: .08em;
+        background: rgba(52, 211, 153, 0.18); border: 1px solid rgba(52, 211, 153, 0.35); border-radius: 999px; padding: .1rem .55rem; }
+    .status-card p { margin: .5rem 0 0; font-size: .84rem; line-height: 1.5; color: #a7f3d0; }
+    .status-card code { background: rgba(0,0,0,.25); color: #d1fae5; padding: 0 .3rem; border-radius: .3rem; font-size: .8rem; }
+    .st-key-vidcard { background: #1E1A16; border: 1px solid rgba(245, 158, 11, 0.16); border-radius: 14px; overflow: hidden; gap: 0 !important; }
+    .st-key-vidcard iframe { border: 0; display: block; width: 100%; height: auto !important; aspect-ratio: 16 / 9; }
+    .st-key-vidcard [data-testid="stVerticalBlock"] { gap: 0; }
+    .st-key-vidcard [data-testid="stElementContainer"] { height: auto !important; min-height: 0 !important; flex: 0 0 auto !important; }
+    .vid-meta { padding: .75rem .9rem .85rem; }
+    .vid-title { color: #F5F2EB; font-weight: 500; font-size: .93rem; line-height: 1.35; margin: 0;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .vid-sub { color: #8F8677; font-size: .75rem; margin: .4rem 0 0; }
+    .st-key-library .stButton > button { justify-content: flex-start; text-align: left; font-size: .82rem; font-weight: 500; padding: .4rem .7rem; }
+    .st-key-library .stButton > button > div { justify-content: flex-start; width: 100%; }
+    .st-key-library .stButton > button p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .st-key-library .stButton > button[kind="primary"], .st-key-library .active-lib button { border-color: #eab308; color: #FDE68A; }
+    [data-testid="stSidebar"] [data-testid="stExpander"] { background: #1A1713; border: 1px dashed rgba(245, 158, 11, 0.3); border-radius: 10px; }
+    [data-testid="stSidebar"] [data-testid="stRadio"] { width: 100%; }
     [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] {
-        background: #14100D; border: 1px solid rgba(245, 158, 11, 0.18); border-radius: .85rem; padding: .7rem .9rem; gap: .5rem;
+        width: 100%; box-sizing: border-box; background: #1A1713; border: 1px solid rgba(245, 158, 11, 0.16); border-radius: 10px; padding: .7rem .9rem; gap: .5rem;
     }
-    [data-testid="stSidebar"] hr { border-color: rgba(245, 158, 11, 0.15); margin: 1.2rem 0 0; }
+    [data-testid="stSidebar"] hr { border-color: rgba(245, 158, 11, 0.12); margin: .2rem 0; }
     [data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div { background: transparent !important; }
     .bg-anim { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
     [data-testid="stMain"] .block-container, [data-testid="stBottom"] { position: relative; z-index: 1; }
@@ -166,8 +194,28 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "video_title" not in st.session_state:
     st.session_state.video_title = None
+if "index_status" not in st.session_state:
+    st.session_state.index_status = None
+if "indexed_at" not in st.session_state:
+    st.session_state.indexed_at = {}
 if "show_manual" not in st.session_state:
     st.session_state.show_manual = False
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def video_info(video_id: str) -> dict:
+    return fetch_video_info(video_id)
+
+
+def activate_video(vid: str) -> None:
+    st.session_state.video_id = vid
+    st.session_state.video_title = video_info(vid).get("title")
+    st.session_state.messages = []
+    st.session_state.show_manual = False
+
+
+def clear_url() -> None:
+    st.session_state.yt_url = ""
 
 
 def index_video(url: str, pasted: str | None = None) -> None:
@@ -182,42 +230,118 @@ def index_video(url: str, pasted: str | None = None) -> None:
         try:
             vid = extract_video_id(url)
             if pasted is None and video_is_indexed(vid):  # already in the library: skip the slow steps
-                st.session_state.video_id = vid
-                st.session_state.video_title = fetch_video_title(vid)
-                st.session_state.messages = []
-                st.session_state.show_manual = False
+                activate_video(vid)
                 bar.empty()
-                st.success(f"Video `{vid}` was already indexed, so it is ready to use.")
+                st.session_state.index_status = {"vid": vid, "text": "was already indexed, so it is ready to use."}
                 return
             chunks, method = load_transcript_chunks(url, pasted_transcript=pasted, progress=on_progress)
             bar.progress(0.85, text="Creating embeddings...")
             count = index_chunks(chunks)
             bar.empty()
-            st.session_state.video_id = vid
-            st.session_state.video_title = fetch_video_title(vid)
-            st.session_state.messages = []
-            st.session_state.show_manual = False
-            st.success(f"Indexed {count} chunks for video ID `{vid}` using {method} in {time.time() - started:.0f}s.")
+            activate_video(vid)
+            st.session_state.indexed_at[vid] = time.time()
+            st.session_state.index_status = {
+                "vid": vid,
+                "text": f"Indexed {count} chunks for video ID {{vid}} using {method} in {time.time() - started:.0f}s.",
+            }
         except Exception as exc:
             bar.empty()
+            st.session_state.index_status = None
             st.session_state.show_manual = True
             st.error(f"Indexing failed: {exc}")
             st.info("You can also paste the transcript yourself in the box below.")
 
+
+def player_html(video_id: str, duration: str) -> str:
+    pill = f'<div class="dur">{duration}</div>' if duration else ""
+    return f"""
+    <style>
+      html, body {{ margin: 0; background: #1E1A16; }}
+      .w {{ position: relative; width: 100%; height: 100vh; overflow: hidden; cursor: pointer; background: #14100D; }}
+      .w img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+      .play {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }}
+      .play span {{ width: 50px; height: 50px; border-radius: 50%; background: rgba(20, 18, 15, .62); border: 1px solid rgba(255, 255, 255, .35);
+        display: flex; align-items: center; justify-content: center; transition: transform .15s, background .15s; }}
+      .w:hover .play span {{ transform: scale(1.08); background: rgba(234, 179, 8, .9); }}
+      .dur {{ position: absolute; right: 8px; bottom: 8px; background: rgba(0, 0, 0, .78); color: #fff; font: 600 11px Inter, sans-serif;
+        padding: 2px 6px; border-radius: 6px; }}
+    </style>
+    <div class="w" id="w">
+      <img src="https://img.youtube.com/vi/{video_id}/hqdefault.jpg" alt="" onerror="this.style.display='none'">
+      <div class="play"><span><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></span></div>
+      {pill}
+    </div>
+    <script>
+      document.getElementById('w').onclick = function () {{
+        this.innerHTML = '<iframe src="https://www.youtube.com/embed/{video_id}?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen style="width:100%;height:100%;border:0"></iframe>';
+      }};
+    </script>
+    """
+
+
 with st.sidebar:
-    st.header("1. Index a Video")
+    st.header("Import a Video")
     st.markdown('<p class="side-sub">Add a lecture to your library.</p>', unsafe_allow_html=True)
-    yt_url = st.text_input("YouTube URL", placeholder="https://www.youtube.com/watch?v=...")
-    if st.button("Fetch & Index Transcript", use_container_width=True):
+    with st.container(key="urlbox"):
+        yt_url = st.text_input(
+            ":material/smart_display: YouTube URL", key="yt_url", placeholder="https://www.youtube.com/watch?v=..."
+        )
+        if st.session_state.get("yt_url"):
+            st.button("", key="clear_url", icon=":material/close:", on_click=clear_url, help="Clear")
+    with st.container(key="fetch"):
+        fetch_clicked = st.button("Fetch & Index Transcript", icon=":material/auto_awesome:", width="stretch")
+    if fetch_clicked:
         if not yt_url.strip():
             st.warning("Paste a YouTube URL first.")
         else:
             index_video(yt_url.strip())
 
+    status = st.session_state.index_status
+    if status:
+        st.markdown(
+            '<div class="status-card"><span class="pill">&#10003; READY</span>'
+            f'<p>{html.escape(status["text"]).replace("{vid}", "<code>" + html.escape(status["vid"]) + "</code>") if "{vid}" in status["text"] else "Video <code>" + html.escape(status["vid"]) + "</code> " + html.escape(status["text"])}</p></div>',
+            unsafe_allow_html=True,
+        )
+
+    library = library_videos()
+    lib_by_id = {v["video_id"]: v for v in library}
+
     if st.session_state.video_id:
         _vid = st.session_state.video_id
-        st.video(f"https://www.youtube.com/watch?v={_vid}")
-        st.markdown(f'<p class="vid-title">{html.escape(st.session_state.video_title or "Active lecture")}</p>', unsafe_allow_html=True)
+        info = video_info(_vid)
+        stats = lib_by_id.get(_vid, {})
+        meta = [m for m in (
+            info.get("author"),
+            time_ago(st.session_state.indexed_at.get(_vid), time.time()),
+        ) if m]
+        with st.container(key="vidcard"):
+            _player = player_html(_vid, format_duration(stats.get("duration")))
+            if hasattr(st, "iframe"):  # newer Streamlit: components.html is being removed
+                st.iframe(_player, height=170)
+            else:
+                components.html(_player, height=170)
+            st.markdown(
+                '<div class="vid-meta">'
+                f'<p class="vid-title">{html.escape(st.session_state.video_title or info.get("title") or "Active lecture")}</p>'
+                f'<p class="vid-sub">{html.escape(" • ".join(meta))}</p></div>',
+                unsafe_allow_html=True,
+            )
+
+    st.markdown(f'<div class="side-label">LIBRARY <b>({len(library)})</b></div>', unsafe_allow_html=True)
+    with st.container(key="library"):
+        if not library:
+            st.caption("Indexed lectures will show up here.")
+        for v in library:
+            title = (video_info(v["video_id"]).get("title") if v["video_id"] == st.session_state.video_id else None) or v["video_id"]
+            marker = "\u25B6 " if v["video_id"] == st.session_state.video_id else ""
+            st.button(
+                f'{marker}{title}  \u00B7  {format_duration(v["duration"])}',
+                key=f"lib_{v['video_id']}",
+                on_click=activate_video,
+                args=(v["video_id"],),
+                width="stretch",
+            )
 
     with st.expander("Or paste the transcript yourself", expanded=st.session_state.show_manual):
         st.caption(
@@ -225,7 +349,7 @@ with st.sidebar:
             "with its times (for example 0:03 Welcome...). The URL above is still needed."
         )
         pasted_text = st.text_area("Transcript", height=160, label_visibility="collapsed")
-        if st.button("Index pasted transcript", use_container_width=True):
+        if st.button("Index pasted transcript", width="stretch"):
             if not yt_url.strip() or not pasted_text.strip():
                 st.warning("Add the YouTube URL and the transcript text first.")
             else:
@@ -239,12 +363,6 @@ with st.sidebar:
         options=["Current Video Only", "All Indexed Videos"],
         index=0 if st.session_state.video_id else 1,
     )
-    if st.session_state.video_id:
-        st.markdown(
-            f'<div class="vid-card"><div><small>ACTIVE VIDEO ID</small><code>{html.escape(st.session_state.video_id)}</code></div>'
-            f'<a href="https://youtu.be/{html.escape(st.session_state.video_id)}" target="_blank" rel="noopener">YouTube &#8599;</a></div>',
-            unsafe_allow_html=True,
-        )
 
 if not st.session_state.messages:
     st.markdown(
