@@ -41,18 +41,30 @@ def embed_texts(client: genai.Client, texts: list[str]) -> list[list[float]]:
         return [vec for part in pool.map(lambda b: _embed_batch(client, b), batches) for vec in part]
 
 
-def video_is_indexed(video_id: str) -> bool:
+def _where(user_id: str | None, video_id: str | None = None) -> dict | None:
+    """Chroma filter that keeps each user's data separate (and optionally limits it to one video)."""
+    conditions = []
+    if user_id:
+        conditions.append({"user_id": user_id})
+    if video_id:
+        conditions.append({"video_id": video_id})
+    if not conditions:
+        return None
+    return conditions[0] if len(conditions) == 1 else {"$and": conditions}
+
+
+def video_is_indexed(video_id: str, user_id: str | None = None) -> bool:
     """True if this video already has chunks in the store, so it does not need to be transcribed again."""
     try:
-        return bool(get_collection().get(where={"video_id": video_id}, limit=1)["ids"])
+        return bool(get_collection().get(where=_where(user_id, video_id), limit=1)["ids"])
     except Exception:
         return False
 
 
-def library_videos() -> list[dict]:
+def library_videos(user_id: str | None = None) -> list[dict]:
     """Every indexed video with its chunk count and approximate length (last chunk start + one window)."""
     try:
-        metadatas = get_collection().get(include=["metadatas"])["metadatas"] or []
+        metadatas = get_collection().get(where=_where(user_id), include=["metadatas"])["metadatas"] or []
     except Exception:
         return []
     stats: dict[str, dict] = {}
@@ -66,14 +78,15 @@ def library_videos() -> list[dict]:
     ]
 
 
-def index_chunks(chunks: list[dict]) -> int:
+def index_chunks(chunks: list[dict], user_id: str | None = None) -> int:
     if not chunks:
         return 0
 
     client = get_genai_client()
     collection = get_collection()
 
-    ids = [f"{c['video_id']}_{c['start_seconds']}_{i}" for i, c in enumerate(chunks)]
+    owner = user_id or "shared"
+    ids = [f"{owner}_{c['video_id']}_{c['start_seconds']}_{i}" for i, c in enumerate(chunks)]
     documents = [c["text"] for c in chunks]
     metadatas = [
         {
@@ -81,6 +94,7 @@ def index_chunks(chunks: list[dict]) -> int:
             "start_seconds": c["start_seconds"],
             "timestamp": c["timestamp"],
             "url": c["url"],
+            "user_id": owner,
         }
         for c in chunks
     ]
@@ -96,12 +110,12 @@ def index_chunks(chunks: list[dict]) -> int:
     return len(ids)
 
 
-def search_chunks(query: str, video_id: str | None = None, top_k: int = 4) -> list[dict]:
+def search_chunks(query: str, video_id: str | None = None, top_k: int = 4, user_id: str | None = None) -> list[dict]:
     client = get_genai_client()
     collection = get_collection()
 
     query_embedding = embed_texts(client, [query])[0]
-    where_filter = {"video_id": video_id} if video_id else None
+    where_filter = _where(user_id, video_id)
 
     results = collection.query(
         query_embeddings=[query_embedding],

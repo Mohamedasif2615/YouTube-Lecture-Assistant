@@ -37,3 +37,14 @@ Optional: set `YT_PROXY_URL` (or `WEBSHARE_PROXY_USERNAME` and `WEBSHARE_PROXY_P
 2. Upload this repository's files to the Space (or push to it with git).
 3. In the Space, open **Settings > Variables and secrets** and add a secret named `GEMINI_API_KEY`.
 4. The Space builds from the `Dockerfile` and serves the app at `https://<username>-<space-name>.hf.space`.
+
+## Login
+The app asks for a user ID and password before anything else. Accounts are set by the owner with the `APP_USERS` setting, as `userid:password` pairs separated by commas:
+
+    APP_USERS=asif:MyPassword1,guest:AnotherPass2
+
+- **Render:** open your service, go to Environment, add `APP_USERS`, then save. Render restarts the app.
+- **Locally:** add the line to a `.env` file.
+- If `APP_USERS` is empty the app stays locked and shows a notice instead of opening to everyone.
+- Each user has a separate library: other users' videos and answers are never searched.
+- Five wrong passwords for an ID lock that ID for five minutes.

@@ -15,8 +15,8 @@ def get_genai_client() -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
-def answer_question(question: str, video_id: str | None = None, top_k: int = 4) -> dict:
-    matches = search_chunks(query=question, video_id=video_id, top_k=top_k)
+def answer_question(question: str, video_id: str | None = None, top_k: int = 4, user_id: str | None = None) -> dict:
+    matches = search_chunks(query=question, video_id=video_id, top_k=top_k, user_id=user_id)
 
     if not matches:
         return {

@@ -1,8 +1,10 @@
 import html
+import os
 import time
 
 import streamlit as st
 import streamlit.components.v1 as components
+from auth import check_login, load_users
 from ingest import extract_video_id, load_transcript_chunks
 from index_store import index_chunks, library_videos, video_is_indexed
 from rag_answer import answer_question
@@ -146,6 +148,17 @@ st.markdown(
         100% { transform: translateY(-115vh) rotate(25deg); opacity: 0; }
     }
     @media (prefers-reduced-motion: reduce) { .bg-anim * { animation: none !important; } }
+    .st-key-login { background: rgba(34, 27, 22, 0.6); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 16px;
+        padding: 1.6rem 1.5rem 1.4rem; backdrop-filter: blur(6px); }
+    .st-key-login [data-testid="stForm"] { border: none; padding: 0; }
+    .st-key-login input { background: #1F1B17; border: 1px solid rgba(245, 158, 11, 0.22); border-radius: 10px; color: #F5F2EB; }
+    .st-key-login input:focus { border-color: #eab308; box-shadow: 0 0 0 1px #eab308; }
+    .st-key-login label p { color: #A89F90; font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .st-key-login [data-testid="stFormSubmitButton"] button {
+        background: #eab308; color: #14120f; font-weight: 700; border: none; border-radius: 10px; padding: .6rem 1rem; }
+    .st-key-login [data-testid="stFormSubmitButton"] button:hover { filter: brightness(1.05); transform: translateY(-1px); background: #eab308; color: #14120f; }
+    .login-title { font-family: Fraunces, serif; font-size: 1.5rem; font-weight: 700; color: #FCD34D; margin: 0 0 .2rem; }
+    .login-sub { color: #A89F90; font-size: .88rem; margin: 0 0 1rem; }
     .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin: 2.2rem 0 1rem; }
     .how div {
         background: #221B16; border: 1px solid rgba(245, 158, 11, 0.16); border-radius: 1rem; padding: 1.2rem 1.25rem;
@@ -192,6 +205,8 @@ if "video_id" not in st.session_state:
     st.session_state.video_id = None
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "user" not in st.session_state:
+    st.session_state.user = None
 if "video_title" not in st.session_state:
     st.session_state.video_title = None
 if "index_status" not in st.session_state:
@@ -214,6 +229,10 @@ def activate_video(vid: str) -> None:
     st.session_state.show_manual = False
 
 
+def sign_out() -> None:
+    st.session_state.clear()
+
+
 def clear_url() -> None:
     st.session_state.yt_url = ""
 
@@ -229,14 +248,14 @@ def index_video(url: str, pasted: str | None = None) -> None:
     with st.spinner("Working..."):
         try:
             vid = extract_video_id(url)
-            if pasted is None and video_is_indexed(vid):  # already in the library: skip the slow steps
+            if pasted is None and video_is_indexed(vid, USER):  # already in the library: skip the slow steps
                 activate_video(vid)
                 bar.empty()
                 st.session_state.index_status = {"vid": vid, "text": "was already indexed, so it is ready to use."}
                 return
             chunks, method = load_transcript_chunks(url, pasted_transcript=pasted, progress=on_progress)
             bar.progress(0.85, text="Creating embeddings...")
-            count = index_chunks(chunks)
+            count = index_chunks(chunks, USER)
             bar.empty()
             activate_video(vid)
             st.session_state.indexed_at[vid] = time.time()
@@ -279,6 +298,34 @@ def player_html(video_id: str, duration: str) -> str:
     """
 
 
+if not st.session_state.user:
+    _users = load_users()
+    st.markdown(
+        '<style>[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] { display: none; }</style>',
+        unsafe_allow_html=True,
+    )
+    _, mid, _ = st.columns([1, 1.3, 1])
+    with mid:
+        with st.container(key="login"):
+            st.markdown('<p class="login-title">Sign in</p><p class="login-sub">Use the user ID and password you were given.</p>', unsafe_allow_html=True)
+            if not _users:
+                st.error("Login is not set up yet. The owner needs to add an APP_USERS setting (see the README).")
+            else:
+                with st.form("login_form"):
+                    _uid = st.text_input("User ID", autocomplete="username")
+                    _pw = st.text_input("Password", type="password", autocomplete="current-password")
+                    _go = st.form_submit_button("Sign in", width="stretch")
+                if _go:
+                    _ok, _msg = check_login(_users, _uid, _pw)
+                    if _ok:
+                        st.session_state.user = _ok
+                        st.rerun()
+                    else:
+                        st.error(_msg)
+    st.stop()
+
+USER = st.session_state.user
+
 with st.sidebar:
     st.header("Import a Video")
     st.markdown('<p class="side-sub">Add a lecture to your library.</p>', unsafe_allow_html=True)
@@ -304,7 +351,7 @@ with st.sidebar:
             unsafe_allow_html=True,
         )
 
-    library = library_videos()
+    library = library_videos(USER)
     lib_by_id = {v["video_id"]: v for v in library}
 
     if st.session_state.video_id:
@@ -363,6 +410,9 @@ with st.sidebar:
         options=["Current Video Only", "All Indexed Videos"],
         index=0 if st.session_state.video_id else 1,
     )
+    st.divider()
+    st.markdown(f'<p class="vid-sub">Signed in as <b style="color:#FDE68A">{html.escape(USER)}</b></p>', unsafe_allow_html=True)
+    st.button("Sign out", key="signout", icon=":material/logout:", on_click=sign_out, width="stretch")
 
 if not st.session_state.messages:
     st.markdown(
@@ -409,7 +459,7 @@ if prompt:
     with st.chat_message("assistant"):
         with st.spinner("Searching transcript and generating answer..."):
             try:
-                result = answer_question(question=prompt, video_id=target_vid, top_k=4)
+                result = answer_question(question=prompt, video_id=target_vid, top_k=4, user_id=USER)
                 answer_md = linkify_timestamps(result["answer"], result["sources"], target_vid)
                 st.markdown(answer_md)
                 if result["sources"]:
