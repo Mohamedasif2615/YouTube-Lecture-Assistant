@@ -164,6 +164,10 @@ st.markdown(
     .demo-box code { background: rgba(0,0,0,.3); color: #FDE68A; padding: .05rem .4rem; border-radius: .3rem; }
     .st-key-demo_login button { margin-top: .6rem; background: transparent; color: #FDE68A; border: 1px solid rgba(245, 158, 11, 0.5); border-radius: 10px; }
     .st-key-demo_login button:hover { background: rgba(245, 158, 11, 0.15); color: #FDE68A; transform: none; }
+    .st-key-google_login button { background: #F5F2EB; color: #1f1b16; font-weight: 700; border: none; border-radius: 10px; padding: .6rem 1rem; }
+    .st-key-google_login button:hover { background: #fff; color: #1f1b16; transform: translateY(-1px); }
+    .or-line { display: flex; align-items: center; gap: .7rem; color: #8F8677; font-size: .75rem; margin: .9rem 0 .3rem; }
+    .or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: rgba(245, 158, 11, 0.18); }
     .login-title { font-family: Fraunces, serif; font-size: 1.5rem; font-weight: 700; color: #FCD34D; margin: 0 0 .2rem; }
     .login-sub { color: #A89F90; font-size: .88rem; margin: 0 0 1rem; }
     .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin: 2.2rem 0 1rem; }
@@ -238,8 +242,21 @@ def activate_video(vid: str) -> None:
     st.session_state.show_manual = False
 
 
+def google_identity() -> str | None:
+    """Email of the visitor signed in with Google, or None (also None when Google sign-in is not set up)."""
+    try:
+        if getattr(st.user, "is_logged_in", False):
+            return (st.user.get("email") or "").strip().lower() or None
+    except Exception:
+        pass
+    return None
+
+
 def sign_out() -> None:
+    was_google = google_identity() is not None
     st.session_state.clear()
+    if was_google:
+        st.logout()  # also forget the Google session cookie, otherwise the next run would sign in again
 
 
 def clear_url() -> None:
@@ -307,6 +324,17 @@ def player_html(video_id: str, duration: str) -> str:
     """
 
 
+GOOGLE_ENABLED = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".streamlit", "secrets.toml"))
+_allowed = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").replace(";", ",").split(",") if e.strip()}
+if not st.session_state.user and GOOGLE_ENABLED and google_identity():
+    _email = google_identity()
+    if _allowed and _email not in _allowed:
+        st.error(f"{_email} is not on the allowed list for this app.")
+        st.button("Use a different account", on_click=st.logout)
+        st.stop()
+    st.session_state.user = _email
+    st.session_state.scope = _email
+
 if not st.session_state.user:
     _demo = load_demo()
     _users = load_users()
@@ -325,7 +353,10 @@ if not st.session_state.user:
     _, mid, _ = st.columns([1, 1.3, 1])
     with mid:
         with st.container(key="login"):
-            st.markdown('<p class="login-title">Sign in</p><p class="login-sub">Sign in with your account, or try the demo below.</p>', unsafe_allow_html=True)
+            st.markdown('<p class="login-title">Sign in</p><p class="login-sub">Sign in with Google, with your ID, or try the demo.</p>', unsafe_allow_html=True)
+            if GOOGLE_ENABLED:
+                st.button("Continue with Google", key="google_login", icon=":material/account_circle:", on_click=st.login, args=("google",), width="stretch")
+                st.markdown('<p class="or-line"><span>or</span></p>', unsafe_allow_html=True)
             if not _users:
                 st.error("Login is not set up yet. The owner needs to add an APP_USERS setting (see the README).")
             else:

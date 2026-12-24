@@ -54,3 +54,10 @@ The login page also shows a demo account (`demo` / `demo1234`) with a one-click 
 - Every demo visitor gets a private library for their browser session, so strangers never see each other's lectures.
 - The demo ID can never be locked out by wrong passwords.
 - Change it with `DEMO_LOGIN=id:password`, or remove it with `DEMO_LOGIN=off` (environment setting on Render).
+
+### Sign in with Google (optional)
+Set these on the host (Render > Environment) and a "Continue with Google" button appears on the login page. Each Google email gets its own private library, and people stay signed in after a refresh.
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: from Google Cloud Console > OAuth client (type: Web application).
+- Authorized redirect URI in Google: `https://<your-app>.onrender.com/oauth2callback`.
+- `ALLOWED_EMAILS` (optional): comma-separated emails. If set, only these Google accounts can enter.
+- `AUTH_REDIRECT_URI` and `AUTH_COOKIE_SECRET` are optional. Render's own address is used by default.

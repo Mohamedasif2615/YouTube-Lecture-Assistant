@@ -13,6 +13,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY --chown=user . .
 
 EXPOSE 7860
-CMD ["streamlit", "run", "app.py", "--server.port=7860", "--server.address=0.0.0.0", \
-     "--server.headless=true", "--server.enableCORS=false", "--server.enableXsrfProtection=false", \
-     "--browser.gatherUsageStats=false"]
+CMD ["sh", "-c", "python write_secrets.py && exec streamlit run app.py --server.port=7860 --server.address=0.0.0.0 --server.headless=true --server.enableCORS=false --server.enableXsrfProtection=false --browser.gatherUsageStats=false"]

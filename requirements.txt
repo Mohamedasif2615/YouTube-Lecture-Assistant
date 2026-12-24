@@ -3,3 +3,4 @@ python-dotenv
 google-genai
 chromadb
 youtube-transcript-api
+Authlib>=1.3.2
